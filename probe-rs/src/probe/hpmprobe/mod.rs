@@ -9,6 +9,7 @@ mod arm;
 mod jtag;
 pub(crate) mod protocol;
 mod usb;
+mod wch;
 
 use std::fmt;
 
@@ -57,7 +58,9 @@ pub enum HpmProbeTransport {
     WchSdi,
     /// WCH RVSWD with short frames.
     WchRvswd,
-    /// WCH RVSWD with long frames.
+    /// Start in SDI and restore SDI when releasing short-frame RVSWD.
+    #[serde(rename = "wchrvswd-from-sdi")]
+    WchRvswdFromSdi,
     /// Native Arm ADIv5 over SWD.
     ArmSwd,
     /// Native Arm ADIv5 over JTAG.
@@ -72,12 +75,21 @@ impl HpmProbeTransport {
             Self::ArmSwd => 3,
             Self::ArmJtag => 4,
             Self::WchSdi => 5,
-            Self::WchRvswd => 6,
+            Self::WchRvswd | Self::WchRvswdFromSdi => 6,
         }
     }
 
+    fn available(self, mask: u8) -> bool {
+        let bit = |transport: Self| 1u8 << (transport.id() - 1);
+        let mut required = bit(self);
+        if self == Self::WchRvswdFromSdi {
+            required |= bit(Self::WchSdi);
+        }
+        mask & required == required
+    }
+
     fn is_wch(self) -> bool {
-        matches!(self, Self::WchSdi | Self::WchRvswd)
+        matches!(self, Self::WchSdi | Self::WchRvswd | Self::WchRvswdFromSdi)
     }
 
     fn arm_protocol(self) -> Option<WireProtocol> {
@@ -200,6 +212,7 @@ pub struct HpmProbe {
     clock_hz: u32,
     configured: bool,
     release_needed: bool,
+    wch_restore_id: Option<u32>,
     available_transports: u8,
     attached: bool,
     interface_info: Option<InterfaceInfo>,
@@ -290,6 +303,7 @@ impl HpmProbe {
             clock_hz: DEFAULT_SPEED_KHZ * 1_000,
             configured: false,
             release_needed: false,
+            wch_restore_id: None,
             available_transports: 0,
             attached: false,
             interface_info: None,
@@ -340,7 +354,7 @@ impl HpmProbe {
         if mode == HpmProbeMode::RawJtag {
             self.init_raw_jtag(physical_transport)?;
         }
-        if self.configured && self.physical_transport != physical_transport {
+        if self.release_needed && self.physical_transport != physical_transport {
             self.release()?;
         }
         self.mode = mode;
@@ -380,7 +394,7 @@ impl HpmProbe {
     }
 
     fn check_transport(&self, transport: HpmProbeTransport) -> Result<(), HpmProbeError> {
-        if self.available_transports & (1 << (transport.id() - 1)) == 0 {
+        if !transport.available(self.available_transports) {
             return Err(HpmProbeError::Protocol(format!(
                 "firmware does not offer the requested debug transport {transport:?}"
             )));
@@ -396,14 +410,20 @@ impl HpmProbe {
             self.speed_khz = ((u64::from(clock_hz) + 500) / 1_000) as u32;
             return Ok(clock_hz);
         }
-        let payload = self.physical_transport.configure_request(clock_hz);
         // Firmware releases the previous transport before attempting a reconfiguration.
         self.configured = false;
         // Even a malformed or interrupted reply may follow a successful acquisition.
         self.release_needed = true;
         self.interface_info = None;
-        let response = self.transport.exchange(TUNNEL_CONTROL, &payload)?;
-        let actual_hz = protocol::parse_configure_clock(&response, self.physical_transport.id())?;
+        let actual_hz = if self.physical_transport == HpmProbeTransport::WchRvswdFromSdi {
+            wch::connect(&mut self.wch_restore_id, clock_hz, |t, p| {
+                self.transport.exchange(t, p)
+            })?
+        } else {
+            let payload = self.physical_transport.configure_request(clock_hz);
+            let response = self.transport.exchange(TUNNEL_CONTROL, &payload)?;
+            protocol::parse_configure_clock(&response, self.physical_transport.id())?
+        };
         self.configured = true;
         self.clock_hz = actual_hz;
         self.speed_khz = ((u64::from(actual_hz) + 500) / 1_000) as u32;
@@ -592,11 +612,18 @@ impl HpmProbe {
 
     fn release(&mut self) -> Result<(), HpmProbeError> {
         if self.release_needed {
+            let restore = self
+                .wch_restore_id
+                .take()
+                .map(|id| wch::restore(id, self.configured, |t, p| self.transport.exchange(t, p)));
             self.configured = false;
             self.release_needed = false;
             self.interface_info = None;
-            self.transport
-                .exchange(TUNNEL_CONTROL, &[CONTROL_RELEASE_DEBUG_TRANSPORT])?;
+            let release = self
+                .transport
+                .exchange(TUNNEL_CONTROL, &[CONTROL_RELEASE_DEBUG_TRANSPORT]);
+            restore.transpose()?;
+            release?;
         }
         Ok(())
     }
@@ -813,6 +840,10 @@ mod tests {
             WchRvswd.configure_request(clock),
             [0x21, 6, 0, 0, 0, 0x90, 0xd0, 3, 0]
         );
+        assert!(WchRvswd.available(0x20));
+        assert!(!WchRvswdFromSdi.available(0x20));
+        assert!(!WchRvswdFromSdi.available(0x10));
+        assert!(WchRvswdFromSdi.available(0x30));
         assert!(WchSdi.validate_mode(HpmProbeMode::RawJtag).is_err());
     }
 

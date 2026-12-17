@@ -51,7 +51,7 @@ and firmware requirements.
 
 ## ARM SWD / WCH SDI / RVSWD
 
-Replace the earlier driver table in `.probe-rs.toml` with **one** of the following examples. Match the USB selector in both the table and command to your probe. All three transports require direct mode.
+Replace the earlier driver table in `.probe-rs.toml` with **one** of the following examples. Match the USB selector in both the table and command to your probe. All these configurations require direct mode.
 
 ### ARM SWD
 
@@ -89,6 +89,23 @@ The target must already be in two-wire, short-frame RVSWD mode. This setting doe
 [probes."34b7:8003".driver]
 type = "hpmprobe"
 transport = "wchrvswd"
+mode = "direct"
+```
+
+```sh
+./target/release/probe-rs info --probe 34b7:8003 --protocol jtag --speed 8000
+```
+
+### Automatically switch from SDI to RVSWD
+
+Use this `.probe-rs.toml` entry for a CH32X315 or CH32V407 starting in SDI mode. Connect both debug lines. ProbeX firmware must advertise SDI and RVSWD and support 8 MHz SDI.
+
+probe-rs checks the target at 8 MHz over SDI, switches to short-frame RVSWD in the same USB session, then applies `--speed` in kHz. It checks the chip ID again before restoring and verifying SDI on clean disconnect. If the session is interrupted, the target may stay in RVSWD. Use `wchrvswd` above to connect directly in that case.
+
+```toml
+[probes."34b7:8003".driver]
+type = "hpmprobe"
+transport = "wchrvswd-from-sdi"
 mode = "direct"
 ```
 
@@ -144,7 +161,7 @@ mode = "raw"
 
 ## ARM SWD / WCH SDI / RVSWD
 
-请从下列示例中**选择一组**，替换 `.probe-rs.toml` 中前面的驱动配置。配置和命令中的 USB 标识都要与实际探针一致。三种接口均需使用 Direct 模式。
+请从下列示例中**选择一组**，替换 `.probe-rs.toml` 中前面的驱动配置。配置和命令中的 USB 标识都要与实际探针一致。以下配置均需使用 Direct 模式。
 
 ### ARM SWD
 
@@ -182,6 +199,23 @@ mode = "direct"
 [probes."34b7:8003".driver]
 type = "hpmprobe"
 transport = "wchrvswd"
+mode = "direct"
+```
+
+```sh
+./target/release/probe-rs info --probe 34b7:8003 --protocol jtag --speed 8000
+```
+
+### 从 SDI 自动切换到 RVSWD
+
+当 CH32X315 或 CH32V407 处于 SDI 模式时，在 `.probe-rs.toml` 中使用以下配置。请接好两根调试信号线。ProbeX 固件须同时提供 SDI 和 RVSWD，并支持 8 MHz SDI。
+
+probe-rs 先以 8 MHz 通过 SDI 核对目标，在同一 USB 会话中切换到短帧 RVSWD，再应用 `--speed` 指定的频率（单位为 kHz）。正常断开时，驱动会再次核对芯片 ID，恢复并验证 SDI。若会话意外中断，目标可能仍处于 RVSWD 模式，此时可用上面的 `wchrvswd` 直连。
+
+```toml
+[probes."34b7:8003".driver]
+type = "hpmprobe"
+transport = "wchrvswd-from-sdi"
 mode = "direct"
 ```
 

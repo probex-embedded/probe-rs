@@ -517,6 +517,7 @@ mod tests {
             ("armjtag", HpmProbeTransport::ArmJtag),
             ("wchsdi", HpmProbeTransport::WchSdi),
             ("wchrvswd", HpmProbeTransport::WchRvswd),
+            ("wchrvswd-from-sdi", HpmProbeTransport::WchRvswdFromSdi),
         ] {
             let configs = configs(&format!(
                 "[\"34b7:8003\".driver]\ntype = \"hpmprobe\"\ntransport = \"{name}\"\n"
