@@ -1,5 +1,7 @@
 # ProbeX with probe-rs
 
+[简体中文](#probex-zh-cn)
+
 This fork includes the `hpmprobe` driver for ProbeX USB V2 firmware.
 The examples use a RISC-V target and the CLI built from this checkout.
 
@@ -46,6 +48,52 @@ mode = "raw"
 Use `transport = "jtag"` and `mode = "direct"` to restore the defaults.
 See the [ProbeX driver guide](doc/hpm-probex.md) for Rust API examples
 and firmware requirements.
+
+<a id="probex-zh-cn"></a>
+
+# 使用 ProbeX 与 probe-rs 调试 RISC-V 目标
+
+[English](#probex-with-probe-rs)
+
+本分支提供适用于 ProbeX USB V2 固件的 `hpmprobe` 驱动。以下示例使用本地编译的命令行工具连接 RISC-V 目标芯片。
+
+## 在 Debian 或 Ubuntu 上编译
+
+先安装 [rustup](https://rustup.rs/)，让 Cargo 使用[仓库指定的 Rust 工具链](rust-toolchain.toml)。打开新终端，执行以下命令。
+
+```sh
+sudo apt install git build-essential pkg-config libudev-dev libssl-dev cmake
+git clone --branch feat/add_probex_support https://github.com/probex-embedded/probe-rs.git
+cd probe-rs
+cargo build --release --locked -p probe-rs-tools --bin probe-rs
+```
+
+## 查找 ProbeX 并查看目标信息
+
+通过 USB 将 ProbeX 连接到电脑，在仓库根目录列出可用探针。
+
+```sh
+./target/release/probe-rs list
+```
+
+通过四线 JTAG 连接已供电的目标板。请将示例中的 `34b7:8003` 换成 `list` 显示的探针标识。如果多支探针的 USB ID 相同，请加上序列号，格式为 `VID:PID:SERIAL`。
+
+```sh
+./target/release/probe-rs info --probe 34b7:8003 --protocol jtag --speed 1000
+```
+
+`--speed` 的单位是 kHz，示例中的 `1000` 表示 1 MHz。默认情况下，ProbeX 直接执行 RISC-V DMI 操作。
+
+如需使用两线 cJTAG 并由 probe-rs 生成扫描序列，请在当前目录的 `.probe-rs.toml` 中加入以下配置，再次执行上面的 `info` 命令。两种接线方式都使用 `--protocol jtag`。
+
+```toml
+[probes."34b7:8003".driver]
+type = "hpmprobe"
+transport = "cjtag"
+mode = "raw"
+```
+
+要恢复默认设置，请改为 `transport = "jtag"` 和 `mode = "direct"`。Rust API 示例和固件要求见 [ProbeX 驱动指南](doc/hpm-probex.md)。
 
 ---
 
