@@ -12,7 +12,7 @@ Install [rustup](https://rustup.rs/) so Cargo can use the
 
 ```sh
 sudo apt install git build-essential pkg-config libudev-dev libssl-dev cmake
-git clone --branch feat/add_probex_support https://github.com/probex-embedded/probe-rs.git
+git clone --branch probex-probe https://github.com/probex-embedded/probe-rs.git
 cd probe-rs
 cargo build --release --locked -p probe-rs-tools --bin probe-rs
 ```
@@ -127,7 +127,7 @@ mode = "direct"
 
 ```sh
 sudo apt install git build-essential pkg-config libudev-dev libssl-dev cmake
-git clone --branch feat/add_probex_support https://github.com/probex-embedded/probe-rs.git
+git clone --branch probex-probe https://github.com/probex-embedded/probe-rs.git
 cd probe-rs
 cargo build --release --locked -p probe-rs-tools --bin probe-rs
 ```
