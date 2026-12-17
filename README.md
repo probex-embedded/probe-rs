@@ -49,9 +49,56 @@ Use `transport = "jtag"` and `mode = "direct"` to restore the defaults.
 See the [ProbeX driver guide](doc/hpm-probex.md) for Rust API examples
 and firmware requirements.
 
+## ARM SWD / WCH SDI / RVSWD
+
+Replace the earlier driver table in `.probe-rs.toml` with **one** of the following examples. Match the USB selector in both the table and command to your probe. All three transports require direct mode.
+
+### ARM SWD
+
+```toml
+[probes."34b7:8003".driver]
+type = "hpmprobe"
+transport = "armswd"
+mode = "direct"
+```
+
+```sh
+./target/release/probe-rs info --probe 34b7:8003 --protocol swd --speed 1000
+```
+
+### WCH SDI
+
+For both WCH examples, `--protocol jtag` selects the RISC-V path in the CLI. The TOML setting selects the physical interface, here single-wire SDI.
+
+```toml
+[probes."34b7:8003".driver]
+type = "hpmprobe"
+transport = "wchsdi"
+mode = "direct"
+```
+
+```sh
+./target/release/probe-rs info --probe 34b7:8003 --protocol jtag --speed 8000
+```
+
+### WCH RVSWD
+
+The target must already be in two-wire, short-frame RVSWD mode. This setting does not switch it from SDI.
+
+```toml
+[probes."34b7:8003".driver]
+type = "hpmprobe"
+transport = "wchrvswd"
+mode = "direct"
+```
+
+```sh
+./target/release/probe-rs info --probe 34b7:8003 --protocol jtag --speed 8000
+```
+
 <a id="probex-zh-cn"></a>
 
-# 使用 ProbeX 与 probe-rs 调试 RISC-V 目标
+# 使用 ProbeX 与 probe-rs 调试 ARM 和 RISC-V 目标
 
 [English](#probex-with-probe-rs)
 
@@ -94,6 +141,53 @@ mode = "raw"
 ```
 
 要恢复默认设置，请改为 `transport = "jtag"` 和 `mode = "direct"`。Rust API 示例和固件要求见 [ProbeX 驱动指南](doc/hpm-probex.md)。
+
+## ARM SWD / WCH SDI / RVSWD
+
+请从下列示例中**选择一组**，替换 `.probe-rs.toml` 中前面的驱动配置。配置和命令中的 USB 标识都要与实际探针一致。三种接口均需使用 Direct 模式。
+
+### ARM SWD
+
+```toml
+[probes."34b7:8003".driver]
+type = "hpmprobe"
+transport = "armswd"
+mode = "direct"
+```
+
+```sh
+./target/release/probe-rs info --probe 34b7:8003 --protocol swd --speed 1000
+```
+
+### WCH SDI
+
+两个 WCH 示例都用 `--protocol jtag` 选择命令行工具的 RISC-V 调试路径。实际接口由 TOML 中的 `transport` 决定，此处为单线 SDI。
+
+```toml
+[probes."34b7:8003".driver]
+type = "hpmprobe"
+transport = "wchsdi"
+mode = "direct"
+```
+
+```sh
+./target/release/probe-rs info --probe 34b7:8003 --protocol jtag --speed 8000
+```
+
+### WCH RVSWD
+
+目标须已处于两线 RVSWD 短帧模式。此配置不会自动从 SDI 切换到 RVSWD。
+
+```toml
+[probes."34b7:8003".driver]
+type = "hpmprobe"
+transport = "wchrvswd"
+mode = "direct"
+```
+
+```sh
+./target/release/probe-rs info --probe 34b7:8003 --protocol jtag --speed 8000
+```
 
 ---
 
