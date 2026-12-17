@@ -1,6 +1,6 @@
-# HPM Probe X
+# ProbeX
 
-Probe discovery opens Probe X in direct mode. It uses the probe's RISC-V DMI
+Probe discovery opens ProbeX in direct mode. It uses the probe's RISC-V DMI
 commands for control and uses firmware SBA or Program Buffer memory commands
 only when the firmware advertises the respective opcode. Program Buffer
 offloads are limited to a halted hart with sufficient Debug Module resources;
@@ -12,11 +12,11 @@ Applications can select direct or raw mode and four-wire JTAG or two-wire
 cJTAG. The default probe discovery uses direct mode and four-wire JTAG:
 
 ```rust,no_run
-use probe_rs::probe::{DebugProbeSelector, Probe, hpmprobe::{HpmProbe, HpmProbeMode, HpmProbeTransport}};
+use probe_rs::probe::{DebugProbeSelector, Probe, probex_probe::{ProbeXProbe, ProbeXProbeMode, ProbeXProbeTransport}};
 
 let selector: DebugProbeSelector = "34b7:8003:PROBER0001".parse()?;
-let mut probe = Probe::new(HpmProbe::open_with_transport(
-    &selector, HpmProbeMode::RawJtag, HpmProbeTransport::Cjtag,
+let mut probe = Probe::new(ProbeXProbe::open_with_transport(
+    &selector, ProbeXProbeMode::RawJtag, ProbeXProbeTransport::Cjtag,
 )?);
 probe.set_speed(25_000)?; // kHz
 # Ok::<(), Box<dyn std::error::Error>>(())
@@ -26,7 +26,7 @@ The CLI can select the same settings in `.probe-rs.toml`:
 
 ```toml
 [probes."34b7:8003".driver]
-type = "hpmprobe"
+type = "probex-probe"
 transport = "cjtag" # or "jtag"
 mode = "raw"        # or "direct"
 ```
@@ -59,7 +59,7 @@ DMI reads and uses the Debug Module's system-bus auto-increment support.
 
 ## Hardware test
 
-`probe-rs/examples/hpm_probex_hil.rs` tests Probe X direct and raw modes and
+`probe-rs/examples/probex_probe_hil.rs` tests ProbeX direct and raw modes and
 FTDI JTAG with SBA and Program Buffer reads and writes. It defaults to a
 requested 25 MHz. It tests 8-, 16-, and 32-bit
 accesses, short transfers, and, when the scratch area is large enough, transfers
@@ -74,7 +74,7 @@ temporarily overwrites the area and both guards must also be accessible RAM.
 For the HPM6800EVK fixture used during development:
 
 ```sh
-cargo run --release -p probe-rs --example hpm_probex_hil -- \
+cargo run --release -p probe-rs --example probex_probe_hil -- \
   --probe 34b7:8003:PROBER0001 --expected-idcode 0x1000563d \
   --address 0x10000 --words 4096 --repeats 3 \
   --backup /tmp/probex-ram-backup.bin
@@ -91,11 +91,11 @@ To test an FT2232H using its first channel and the generic JTAG path, use
 with `--speed` in kHz. FT2232H cannot produce exactly 25 MHz: its divider
 configures 15 MHz for that request. The tool reports the configured speed
 after attachment and uses at most 15 MHz for FTDI backup and recovery. The
-FTDI test supports JTAG; Probe X's direct and cJTAG modes do not apply.
+FTDI test supports JTAG; ProbeX's direct and cJTAG modes do not apply.
 
 ### HPM5100EVK cJTAG results
 
-On 2026-10-30, an HPM5100EVK target was connected to Probe X
+On 2026-10-30, an HPM5100EVK target was connected to ProbeX
 (`34b7:8003:PROBER0001`). The probe reported a 25 MHz cJTAG clock, control
 protocol 1.6, RISC-V tunnel 1.28 and raw JTAG tunnel 1.2. The target IDCODE was
 `0x1000563d`; this IDCODE alone does not distinguish HPM5100 from other
@@ -193,7 +193,7 @@ SBA; on this fixture it improved Raw JTAG throughput but was slower over cJTAG.
 
 ### Measured fixture
 
-On 2026-10-30, an HPM Probe X (`34b7:8003:PROBER0001`) was connected to the
+On 2026-10-30, a ProbeX (`34b7:8003:PROBER0001`) was connected to the
 HPM6800EVK fixture, IDCODE `0x1000563d`. The probe reported control protocol
 1.6, RISC-V tunnel 1.28, an 8,192-byte maximum payload, and a 25 MHz JTAG
 clock using four-wire JTAG. A release build was tested with 16 KiB transfers at

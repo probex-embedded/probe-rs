@@ -1,4 +1,4 @@
-//! HPM Prober vendor protocol.
+//! ProbeX vendor protocol.
 //!
 //! Wire format:
 //! `[tunnel_id, flags, tag_le16, body_len_le16, opcode, instance/status, body...]`
@@ -12,7 +12,7 @@ use crate::probe::ProbeError;
 
 pub const VENDOR_ID: u16 = 0x34B7;
 pub const PRODUCT_ID: u16 = 0x8003;
-/// PID used by transitional HPM Prober firmware.
+/// PID used by transitional ProbeX firmware.
 pub const LEGACY_PRODUCT_ID: u16 = 0xE001;
 
 pub const TUNNEL_CONTROL: u8 = 0x00;
@@ -65,22 +65,22 @@ pub const CJTAG_TRANSPORT: u8 = 0x02;
 pub const DEFAULT_SPEED_KHZ: u32 = 1_000;
 
 #[derive(Debug, thiserror::Error)]
-pub enum HpmProbeError {
+pub enum ProbeXProbeError {
     /// USB transfer failed.
-    #[error("HPM probe USB transfer failed: {0}")]
+    #[error("ProbeX USB transfer failed: {0}")]
     Usb(#[from] std::io::Error),
     /// The USB reader timed out.
-    #[error("HPM probe USB transfer timed out")]
+    #[error("ProbeX USB transfer timed out")]
     Timeout,
     /// The USB session was lost.
-    #[error("HPM probe USB session was lost")]
+    #[error("ProbeX USB session was lost")]
     SessionLost,
     /// The probe returned an invalid frame.
-    #[error("HPM probe protocol error: {0}")]
+    #[error("ProbeX protocol error: {0}")]
     Protocol(String),
     /// The probe rejected a request with a firmware status.
     #[error(
-        "HPM probe tunnel 0x{tunnel:02x} opcode 0x{opcode:02x} failed: {status_name} (status 0x{status:02x})"
+        "ProbeX tunnel 0x{tunnel:02x} opcode 0x{opcode:02x} failed: {status_name} (status 0x{status:02x})"
     )]
     Firmware {
         tunnel: u8,
@@ -89,11 +89,11 @@ pub enum HpmProbeError {
         status_name: &'static str,
     },
     /// The probe firmware protocol version is not supported.
-    #[error("HPM probe firmware protocol {major}.{minor} is not supported")]
+    #[error("ProbeX firmware protocol {major}.{minor} is not supported")]
     VersionMismatch { major: u8, minor: u8 },
 }
 
-impl ProbeError for HpmProbeError {}
+impl ProbeError for ProbeXProbeError {}
 
 pub(crate) fn status_name(status: u8) -> &'static str {
     match status {
@@ -122,9 +122,9 @@ pub(crate) fn encode_frame(
     payload: &[u8],
     tag: u16,
     max_payload: usize,
-) -> Result<Vec<u8>, HpmProbeError> {
+) -> Result<Vec<u8>, ProbeXProbeError> {
     if payload.is_empty() {
-        return Err(HpmProbeError::Protocol("empty request payload".into()));
+        return Err(ProbeXProbeError::Protocol("empty request payload".into()));
     }
     let padded = matches!(
         (tunnel, payload[0], payload.len()),
@@ -132,7 +132,7 @@ pub(crate) fn encode_frame(
     );
     let body_len = payload.len() - 1 + usize::from(padded);
     if body_len > max_payload.min(MAX_PAYLOAD) {
-        return Err(HpmProbeError::Protocol(format!(
+        return Err(ProbeXProbeError::Protocol(format!(
             "request body of {body_len} bytes exceeds negotiated limit {max_payload}"
         )));
     }
@@ -159,24 +159,26 @@ pub(crate) struct Hello {
     pub nonce: u32,
 }
 
-pub(crate) fn parse_hello(response: &[u8]) -> Result<Hello, HpmProbeError> {
+pub(crate) fn parse_hello(response: &[u8]) -> Result<Hello, ProbeXProbeError> {
     if response.len() != 15 {
-        return Err(HpmProbeError::Protocol(format!(
+        return Err(ProbeXProbeError::Protocol(format!(
             "HELLO response is {} bytes, expected 15",
             response.len()
         )));
     }
     if response[4] != 0 {
-        return Err(HpmProbeError::Protocol("unexpected HELLO options".into()));
+        return Err(ProbeXProbeError::Protocol(
+            "unexpected HELLO options".into(),
+        ));
     }
     let max_payload = u16::from_le_bytes([response[5], response[6]]) as usize;
     if max_payload < 16 {
-        return Err(HpmProbeError::Protocol(format!(
+        return Err(ProbeXProbeError::Protocol(format!(
             "probe advertises an unusable payload limit of {max_payload} bytes"
         )));
     }
     if response[2] != 2 {
-        return Err(HpmProbeError::VersionMismatch {
+        return Err(ProbeXProbeError::VersionMismatch {
             major: response[2],
             minor: response[3],
         });
@@ -192,9 +194,9 @@ pub(crate) fn parse_hello(response: &[u8]) -> Result<Hello, HpmProbeError> {
 pub(crate) fn parse_limits(
     response: &[u8],
     hello_limit: usize,
-) -> Result<(usize, usize), HpmProbeError> {
+) -> Result<(usize, usize), ProbeXProbeError> {
     if response.len() != 8 || response[6] == 0 {
-        return Err(HpmProbeError::Protocol(
+        return Err(ProbeXProbeError::Protocol(
             "invalid GET_LIMITS response".into(),
         ));
     }
@@ -203,18 +205,20 @@ pub(crate) fn parse_limits(
     let receive_limit = response.min(hello_limit);
     let common_limit = request.min(receive_limit);
     if common_limit < 16 {
-        return Err(HpmProbeError::Protocol("unusable V2 payload limits".into()));
+        return Err(ProbeXProbeError::Protocol(
+            "unusable V2 payload limits".into(),
+        ));
     }
     Ok((common_limit, receive_limit))
 }
 
-pub(crate) fn parse_debug_transports(response: &[u8]) -> Result<u8, HpmProbeError> {
+pub(crate) fn parse_debug_transports(response: &[u8]) -> Result<u8, ProbeXProbeError> {
     const RECORD_BYTES: usize = 24;
     if response.len() < 6
         || response[3..6] != [0; 3]
         || response.len() != 6 + usize::from(response[2]) * RECORD_BYTES
     {
-        return Err(HpmProbeError::Protocol(
+        return Err(ProbeXProbeError::Protocol(
             "invalid debug transport list".into(),
         ));
     }
@@ -238,9 +242,9 @@ pub(crate) struct InterfaceInfo {
     pub capabilities: u32,
 }
 
-pub(crate) fn parse_interface_info(response: &[u8]) -> Result<InterfaceInfo, HpmProbeError> {
+pub(crate) fn parse_interface_info(response: &[u8]) -> Result<InterfaceInfo, ProbeXProbeError> {
     if response.len() < 27 {
-        return Err(HpmProbeError::Protocol(format!(
+        return Err(ProbeXProbeError::Protocol(format!(
             "GET_INTERFACE_INFO response is {} bytes, expected at least 27",
             response.len()
         )));
@@ -277,31 +281,34 @@ pub(crate) fn configure_request(transport: u8, clock_hz: u32) -> [u8; 9] {
     ]
 }
 
-pub(crate) fn parse_configure_clock(response: &[u8], transport: u8) -> Result<u32, HpmProbeError> {
+pub(crate) fn parse_configure_clock(
+    response: &[u8],
+    transport: u8,
+) -> Result<u32, ProbeXProbeError> {
     if response.len() != 14 {
-        return Err(HpmProbeError::Protocol(format!(
+        return Err(ProbeXProbeError::Protocol(format!(
             "CONFIGURE_DEBUG_TRANSPORT response is {} bytes, expected 14",
             response.len()
         )));
     }
     if response[2] != transport || response[3..6] != [0; 3] {
-        return Err(HpmProbeError::Protocol(format!(
+        return Err(ProbeXProbeError::Protocol(format!(
             "probe configured transport {}, expected {transport}",
             response[2]
         )));
     }
     let clock = u32::from_le_bytes(response[10..14].try_into().unwrap());
     if clock == 0 {
-        return Err(HpmProbeError::Protocol(
+        return Err(ProbeXProbeError::Protocol(
             "probe configured a zero JTAG clock".into(),
         ));
     }
     Ok(clock)
 }
 
-pub(crate) fn parse_dmi_read(response: &[u8]) -> Result<u32, HpmProbeError> {
+pub(crate) fn parse_dmi_read(response: &[u8]) -> Result<u32, ProbeXProbeError> {
     if response.len() < 6 {
-        return Err(HpmProbeError::Protocol(format!(
+        return Err(ProbeXProbeError::Protocol(format!(
             "DMI_READ response is {} bytes, expected at least 6",
             response.len()
         )));

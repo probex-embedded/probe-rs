@@ -1,4 +1,4 @@
-//! RISC-V DTM backed by the HPM Prober vendor tunnel.
+//! RISC-V DTM backed by the ProbeX vendor tunnel.
 
 use std::time::Duration;
 
@@ -7,32 +7,32 @@ use crate::architecture::riscv::communication_interface::{
 };
 use crate::architecture::riscv::dtm::DtmAccess;
 use crate::architecture::riscv::dtm::jtag_dtm::DmiOperation;
-use crate::probe::hpmprobe::{
-    HpmProbe,
-    protocol::{CAP_MEMORY_PROGBUF, CAP_MEMORY_SBA, HpmProbeError, STATUS_IO_FAULT},
+use crate::probe::probex_probe::{
+    ProbeXProbe,
+    protocol::{CAP_MEMORY_PROGBUF, CAP_MEMORY_SBA, ProbeXProbeError, STATUS_IO_FAULT},
 };
 use crate::probe::queue::{Handle, HandleId, Results};
 use crate::probe::{CommandResult, DebugProbe, DebugProbeError};
 
 #[derive(Debug, Default)]
-pub(crate) struct HpmDtmState {
+pub(crate) struct ProbeXDtmState {
     pending: Vec<(Option<HandleId>, DmiOperation)>,
     results: Results,
     idcode: Option<u32>,
     capabilities: u32,
 }
 
-pub(crate) struct HpmProbeDtmBuilder<'probe>(&'probe mut HpmProbe);
+pub(crate) struct ProbeXProbeDtmBuilder<'probe>(&'probe mut ProbeXProbe);
 
-impl<'probe> HpmProbeDtmBuilder<'probe> {
-    pub(crate) fn new(probe: &'probe mut HpmProbe) -> Self {
+impl<'probe> ProbeXProbeDtmBuilder<'probe> {
+    pub(crate) fn new(probe: &'probe mut ProbeXProbe) -> Self {
         Self(probe)
     }
 }
 
-impl<'probe> RiscvInterfaceBuilder<'probe> for HpmProbeDtmBuilder<'probe> {
+impl<'probe> RiscvInterfaceBuilder<'probe> for ProbeXProbeDtmBuilder<'probe> {
     fn create_state(&self) -> RiscvDebugInterfaceState {
-        RiscvDebugInterfaceState::new(Box::<HpmDtmState>::default())
+        RiscvDebugInterfaceState::new(Box::<ProbeXDtmState>::default())
     }
 
     fn attach<'state>(
@@ -42,28 +42,28 @@ impl<'probe> RiscvInterfaceBuilder<'probe> for HpmProbeDtmBuilder<'probe> {
     where
         'probe: 'state,
     {
-        let dtm_state = state.dtm_state.downcast_mut::<HpmDtmState>().unwrap();
+        let dtm_state = state.dtm_state.downcast_mut::<ProbeXDtmState>().unwrap();
 
         Ok(RiscvCommunicationInterface::new(
-            Box::new(HpmDtm::new(self.0, dtm_state)),
+            Box::new(ProbeXDtm::new(self.0, dtm_state)),
             &mut state.interface_state,
         ))
     }
 }
 
 #[derive(Debug)]
-struct HpmDtm<'probe> {
-    probe: &'probe mut HpmProbe,
-    state: &'probe mut HpmDtmState,
+struct ProbeXDtm<'probe> {
+    probe: &'probe mut ProbeXProbe,
+    state: &'probe mut ProbeXDtmState,
 }
 
-impl<'probe> HpmDtm<'probe> {
-    fn new(probe: &'probe mut HpmProbe, state: &'probe mut HpmDtmState) -> Self {
+impl<'probe> ProbeXDtm<'probe> {
+    fn new(probe: &'probe mut ProbeXProbe, state: &'probe mut ProbeXDtmState) -> Self {
         Self { probe, state }
     }
 }
 
-fn probe_error(error: HpmProbeError) -> RiscvError {
+fn probe_error(error: ProbeXProbeError) -> RiscvError {
     RiscvError::DebugProbe(DebugProbeError::from(error))
 }
 
@@ -75,9 +75,9 @@ fn dmi_address(address: u64) -> Result<u32, RiscvError> {
     })
 }
 
-fn memory_error(error: HpmProbeError) -> RiscvError {
+fn memory_error(error: ProbeXProbeError) -> RiscvError {
     match error {
-        HpmProbeError::Firmware {
+        ProbeXProbeError::Firmware {
             status: STATUS_IO_FAULT,
             ..
         } => RiscvError::SystemBusAccess,
@@ -85,13 +85,13 @@ fn memory_error(error: HpmProbeError) -> RiscvError {
     }
 }
 
-impl DtmAccess for HpmDtm<'_> {
+impl DtmAccess for ProbeXDtm<'_> {
     fn init(&mut self) -> Result<(), RiscvError> {
         let info = self.probe.interface_info().map_err(probe_error)?;
         self.state.idcode = (!self.probe.uses_wch_dmi()).then_some(info.idcode);
         self.state.capabilities = info.capabilities;
         tracing::debug!(
-            "HPM Prober DTM: protocol {}.{}, idcode {:#010x}, dtmcs {:#010x}",
+            "ProbeX DTM: protocol {}.{}, idcode {:#010x}, dtmcs {:#010x}",
             info.major,
             info.minor,
             info.idcode,

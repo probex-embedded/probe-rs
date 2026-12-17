@@ -1,6 +1,6 @@
 //! ADIv5 register access over the ProbeX Arm tunnel.
 
-use super::{HpmProbe, HpmProbeError, protocol::TUNNEL_ARM};
+use super::{ProbeXProbe, ProbeXProbeError, protocol::TUNNEL_ARM};
 use crate::{
     architecture::arm::{
         ArmError, DapError, DebugPortWire, RegisterAddress, communication_interface::DapTransport,
@@ -13,7 +13,7 @@ use crate::{
 use std::time::Duration;
 
 #[derive(Debug)]
-pub(super) struct ArmTransport(pub Box<HpmProbe>);
+pub(super) struct ArmTransport(pub Box<ProbeXProbe>);
 
 fn unsupported(command_name: &'static str) -> ArmError {
     ArmError::Probe(DebugProbeError::CommandNotSupportedByProbe { command_name })
@@ -32,12 +32,12 @@ fn attach_request(wire: WireProtocol, clock: u32, bypass_ir: u8) -> Vec<u8> {
     request
 }
 
-impl HpmProbe {
+impl ProbeXProbe {
     pub(super) fn attach_arm(
         &mut self,
         wire: WireProtocol,
         clock: u32,
-    ) -> Result<(), HpmProbeError> {
+    ) -> Result<(), ProbeXProbeError> {
         let jtag = wire == WireProtocol::Jtag;
         let request = attach_request(wire, clock, self.arm_bypass_ir);
         self.configured = false;
@@ -45,7 +45,9 @@ impl HpmProbe {
         self.interface_info = None;
         let reply = self.transport.exchange(TUNNEL_ARM, &request)?;
         if (jtag && reply.len() != 6) || (!jtag && (reply.len() != 10 || reply[2] != 1)) {
-            return Err(HpmProbeError::Protocol("invalid Arm attach reply".into()));
+            return Err(ProbeXProbeError::Protocol(
+                "invalid Arm attach reply".into(),
+            ));
         }
         self.configured = true;
         Ok(())
@@ -63,7 +65,7 @@ impl HpmProbe {
             .transport
             .exchange(TUNNEL_ARM, &request)
             .map_err(|error| {
-                if matches!(error, HpmProbeError::Firmware { status: 4, .. }) {
+                if matches!(error, ProbeXProbeError::Firmware { status: 4, .. }) {
                     ArmError::Dap(DapError::WaitResponse)
                 } else {
                     ArmError::Probe(error.into())
@@ -75,7 +77,7 @@ impl HpmProbe {
                 Ok(u32::from_le_bytes([*a, *b, *c, *d]))
             }
             _ => Err(ArmError::Probe(
-                HpmProbeError::Protocol("invalid Arm DAP reply".into()).into(),
+                ProbeXProbeError::Protocol("invalid Arm DAP reply".into()).into(),
             )),
         }
     }
@@ -146,7 +148,7 @@ impl DapTransport for ArmTransport {
                 .map_err(|error| ArmError::Probe(error.into()))?;
             if reply.as_slice() != [0x04, 0] {
                 return Err(ArmError::Probe(
-                    HpmProbeError::Protocol("invalid Arm RAM write reply".into()).into(),
+                    ProbeXProbeError::Protocol("invalid Arm RAM write reply".into()).into(),
                 ));
             }
             address = address.wrapping_add(part.len() as u32);
@@ -169,7 +171,7 @@ impl DapTransport for ArmTransport {
     }
 }
 
-struct ArmWire<'a>(&'a mut HpmProbe);
+struct ArmWire<'a>(&'a mut ProbeXProbe);
 
 impl DebugPortWire for ArmWire<'_> {
     fn active_protocol(&self) -> Option<WireProtocol> {

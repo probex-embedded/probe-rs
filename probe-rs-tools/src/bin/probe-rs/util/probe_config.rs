@@ -7,8 +7,8 @@ use probe_rs::probe::{
     DebugProbeError, DebugProbeSelector, Probe, ProbeTransport, WireProtocol,
     ch347::{Ch347, Ch347Config},
     ftdi::{FtdiConfig, FtdiProbe},
-    hpmprobe::{HpmProbe, HpmProbeConfig},
     list::{ProbeListItem, ProbeLister, default_probe_index},
+    probex_probe::{ProbeXProbe, ProbeXProbeConfig},
     target_serial::{HostSerialPort, LineState, PortSelector, SerialSettings, TargetSerial},
     usb_util::UsbSerialFilter,
 };
@@ -36,7 +36,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 /// uart_reset = "esp"
 ///
 /// [probes."34b7:8003".driver]
-/// type = "hpmprobe"
+/// type = "probex-probe"
 /// transport = "cjtag"
 /// mode = "raw"
 ///
@@ -101,7 +101,8 @@ pub struct ProbeConfig {
 pub enum DriverConfig {
     Ch347(Ch347Config),
     Ftdi(FtdiConfig),
-    Hpmprobe(HpmProbeConfig),
+    #[serde(rename = "probex-probe")]
+    ProbeX(ProbeXProbeConfig),
 }
 
 impl DriverConfig {
@@ -123,8 +124,8 @@ impl DriverConfig {
                 .downcast_mut::<FtdiProbe>()
                 .ok_or_else(mismatch)?
                 .configure(config),
-            DriverConfig::Hpmprobe(config) => (probe.driver_mut() as &mut dyn Any)
-                .downcast_mut::<HpmProbe>()
+            DriverConfig::ProbeX(config) => (probe.driver_mut() as &mut dyn Any)
+                .downcast_mut::<ProbeXProbe>()
                 .ok_or_else(mismatch)?
                 .configure(config),
         }
@@ -134,7 +135,7 @@ impl DriverConfig {
         match self {
             DriverConfig::Ch347(_) => "CH347",
             DriverConfig::Ftdi(_) => "FTDI",
-            DriverConfig::Hpmprobe(_) => "HPM Probe X",
+            DriverConfig::ProbeX(_) => "ProbeX",
         }
     }
 }
@@ -480,49 +481,49 @@ mod tests {
     }
 
     #[test]
-    fn hpmprobe_cjtag_settings_are_parsed() {
-        use probe_rs::probe::hpmprobe::{HpmProbeMode, HpmProbeTransport};
+    fn probex_probe_cjtag_settings_are_parsed() {
+        use probe_rs::probe::probex_probe::{ProbeXProbeMode, ProbeXProbeTransport};
 
         let configs = configs(
             r#"
             ["34b7:8003".driver]
-            type = "hpmprobe"
+            type = "probex-probe"
             transport = "cjtag"
             mode = "raw"
         "#,
         );
         assert_eq!(
             configs.resolve(&probe("34b7:8003")).driver,
-            Some(DriverConfig::Hpmprobe(HpmProbeConfig {
-                transport: Some(HpmProbeTransport::Cjtag),
+            Some(DriverConfig::ProbeX(ProbeXProbeConfig {
+                transport: Some(ProbeXProbeTransport::Cjtag),
                 arm_bypass_ir: None,
-                mode: Some(HpmProbeMode::RawJtag),
+                mode: Some(ProbeXProbeMode::RawJtag),
             }))
         );
         assert!(is_rejected(
             r#"
             ["34b7:8003".driver]
-            type = "hpmprobe"
+            type = "probex-probe"
             transport = "swd"
         "#
         ));
     }
 
     #[test]
-    fn hpmprobe_native_arm_and_wch_settings_are_parsed() {
-        use probe_rs::probe::hpmprobe::HpmProbeTransport;
+    fn probex_probe_native_arm_and_wch_settings_are_parsed() {
+        use probe_rs::probe::probex_probe::ProbeXProbeTransport;
 
         for (name, transport) in [
-            ("armswd", HpmProbeTransport::ArmSwd),
-            ("armjtag", HpmProbeTransport::ArmJtag),
-            ("wchsdi", HpmProbeTransport::WchSdi),
-            ("wchrvswd", HpmProbeTransport::WchRvswd),
-            ("wchrvswd-from-sdi", HpmProbeTransport::WchRvswdFromSdi),
+            ("armswd", ProbeXProbeTransport::ArmSwd),
+            ("armjtag", ProbeXProbeTransport::ArmJtag),
+            ("wchsdi", ProbeXProbeTransport::WchSdi),
+            ("wchrvswd", ProbeXProbeTransport::WchRvswd),
+            ("wchrvswd-from-sdi", ProbeXProbeTransport::WchRvswdFromSdi),
         ] {
             let configs = configs(&format!(
-                "[\"34b7:8003\".driver]\ntype = \"hpmprobe\"\ntransport = \"{name}\"\n"
+                "[\"34b7:8003\".driver]\ntype = \"probex-probe\"\ntransport = \"{name}\"\n"
             ));
-            let Some(DriverConfig::Hpmprobe(driver)) = configs.resolve(&probe("34b7:8003")).driver
+            let Some(DriverConfig::ProbeX(driver)) = configs.resolve(&probe("34b7:8003")).driver
             else {
                 panic!("missing ProbeX driver configuration for {name}");
             };

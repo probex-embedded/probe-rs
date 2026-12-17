@@ -1,4 +1,4 @@
-//! Destructive-to-RAM Probe X or FTDI HIL test. Supply scratch RAM and a backup path.
+//! Destructive-to-RAM ProbeX or FTDI HIL test. Supply scratch RAM and a backup path.
 
 use std::{
     fs::OpenOptions,
@@ -21,7 +21,7 @@ use probe_rs::{
         BitSequence, DebugProbeError, DebugProbeSelector, JtagBatch, Probe, ProbeFactory, TapState,
         WireProtocol,
         ftdi::FtdiProbeFactory,
-        hpmprobe::{HpmProbe, HpmProbeMode, HpmProbeTransport},
+        probex_probe::{ProbeXProbe, ProbeXProbeMode, ProbeXProbeTransport},
     },
 };
 
@@ -71,15 +71,15 @@ fn parse_address(value: &str) -> Result<u64> {
 
 fn with_interface<T>(
     args: &Args,
-    mode: HpmProbeMode,
-    physical_transport: HpmProbeTransport,
+    mode: ProbeXProbeMode,
+    physical_transport: ProbeXProbeTransport,
     speed: u32,
     f: impl FnOnce(&mut RiscvCommunicationInterface<'_>) -> Result<T>,
 ) -> Result<T> {
     let mut probe = if args.adapter == "ftdi" {
         Probe::from_specific_probe(FtdiProbeFactory.open(&args.probe)?)
     } else {
-        Probe::new(HpmProbe::open_with_transport(
+        Probe::new(ProbeXProbe::open_with_transport(
             &args.probe,
             mode,
             physical_transport,
@@ -95,7 +95,7 @@ fn with_interface<T>(
     );
     ensure!(
         args.adapter != "probex" || actual == speed,
-        "requested {speed} kHz, Probe X reported {actual} kHz"
+        "requested {speed} kHz, ProbeX reported {actual} kHz"
     );
     if args.adapter == "ftdi" {
         let mut chain = probe.try_as_jtag_chain().context("JTAG unavailable")?;
@@ -110,7 +110,7 @@ fn with_interface<T>(
             );
         }
     }
-    if mode == HpmProbeMode::RawJtag && physical_transport == HpmProbeTransport::Cjtag {
+    if mode == ProbeXProbeMode::RawJtag && physical_transport == ProbeXProbeTransport::Cjtag {
         let mut chain = probe.try_as_jtag_chain().context("raw JTAG unavailable")?;
         chain
             .select(0)
@@ -264,7 +264,7 @@ fn scratch_registers(interface: &mut RiscvCommunicationInterface<'_>) -> Result<
 
 fn exercise_subwords(
     interface: &mut RiscvCommunicationInterface<'_>,
-    mode: HpmProbeMode,
+    mode: ProbeXProbeMode,
     args: &Args,
     access: MemoryAccessMethod,
     verify: MemoryAccessMethod,
@@ -340,7 +340,7 @@ fn exercise_subwords(
 
 fn exercise(
     interface: &mut RiscvCommunicationInterface<'_>,
-    mode: HpmProbeMode,
+    mode: ProbeXProbeMode,
     args: &Args,
     original: &[u32],
 ) -> Result<()> {
@@ -463,16 +463,16 @@ fn main() -> Result<()> {
         "invalid mode"
     );
     let physical_transport = match args.transport.as_str() {
-        "jtag" => HpmProbeTransport::Jtag,
-        "cjtag" => HpmProbeTransport::Cjtag,
+        "jtag" => ProbeXProbeTransport::Jtag,
+        "cjtag" => ProbeXProbeTransport::Cjtag,
         _ => bail!("invalid transport: expected jtag or cjtag"),
     };
     if args.adapter == "ftdi" {
         ensure!(
-            physical_transport == HpmProbeTransport::Jtag,
+            physical_transport == ProbeXProbeTransport::Jtag,
             "the FTDI HIL test supports JTAG only"
         );
-        ensure!(args.mode != "direct", "FTDI has no Probe X direct mode");
+        ensure!(args.mode != "direct", "FTDI has no ProbeX direct mode");
     }
     ensure!(
         ["all", "sba", "progbuf"].contains(&args.method.as_str()),
@@ -504,7 +504,7 @@ fn main() -> Result<()> {
     };
     let (original, was_running) = with_interface(
         &args,
-        HpmProbeMode::Direct,
+        ProbeXProbeMode::Direct,
         physical_transport,
         recovery_speed,
         |interface| {
@@ -537,10 +537,10 @@ fn main() -> Result<()> {
     );
 
     let test_result = (|| -> Result<()> {
-        for mode in [HpmProbeMode::Direct, HpmProbeMode::RawJtag] {
-            if (args.adapter == "ftdi" && mode == HpmProbeMode::Direct)
-                || (args.mode == "direct" && mode != HpmProbeMode::Direct)
-                || (args.mode == "raw" && mode != HpmProbeMode::RawJtag)
+        for mode in [ProbeXProbeMode::Direct, ProbeXProbeMode::RawJtag] {
+            if (args.adapter == "ftdi" && mode == ProbeXProbeMode::Direct)
+                || (args.mode == "direct" && mode != ProbeXProbeMode::Direct)
+                || (args.mode == "raw" && mode != ProbeXProbeMode::RawJtag)
             {
                 continue;
             }
@@ -554,7 +554,7 @@ fn main() -> Result<()> {
     // Always try to restore through a fresh session, even after a failed test.
     let restore = with_interface(
         &args,
-        HpmProbeMode::Direct,
+        ProbeXProbeMode::Direct,
         physical_transport,
         recovery_speed,
         |interface| {

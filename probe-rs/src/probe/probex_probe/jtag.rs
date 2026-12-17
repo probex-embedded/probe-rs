@@ -1,4 +1,4 @@
-//! Native Probe X JTAG sequence packets.
+//! Native ProbeX JTAG sequence packets.
 
 use std::ops::Range;
 
@@ -6,7 +6,7 @@ use bitvec::{
     field::BitField, order::Lsb0, slice::BitSlice, store::BitStore, vec::BitVec, view::BitView,
 };
 
-use super::{HpmProbe, HpmProbeTransport, protocol};
+use super::{ProbeXProbe, ProbeXProbeTransport, protocol};
 use crate::probe::{
     BatchExecutionError, BitSequence, DebugProbeError, JtagBatch, JtagChainAccess, JtagChainState,
     JtagProbe, Results, TapState,
@@ -123,7 +123,7 @@ impl Encoder {
     ) -> Result<(), DebugProbeError> {
         if self.max_clocks == 0 {
             return Err(DebugProbeError::Other(
-                "Probe X packed-cycle limit is too small".into(),
+                "ProbeX packed-cycle limit is too small".into(),
             ));
         }
         let mut offset = 0;
@@ -202,7 +202,7 @@ impl Encoder {
             {
                 if self.packet.records == 0 {
                     return Err(DebugProbeError::Other(
-                        "Probe X sequence limits are too small".into(),
+                        "ProbeX sequence limits are too small".into(),
                     ));
                 }
                 self.flush();
@@ -325,7 +325,7 @@ fn encode_dr41_batch(
             batch,
             max_payload,
             max_clocks,
-            HpmProbeTransport::Jtag,
+            ProbeXProbeTransport::Jtag,
         );
     }
     let mut state = start;
@@ -406,7 +406,7 @@ fn encode_batch(
     batch: &JtagBatch,
     max_payload: usize,
     max_clocks: usize,
-    physical_transport: HpmProbeTransport,
+    physical_transport: ProbeXProbeTransport,
 ) -> Result<(TapState, Vec<Action>), DebugProbeError> {
     encode_steps(
         start,
@@ -419,17 +419,18 @@ fn encode_batch(
 fn encode_steps(
     start: TapState,
     batch: &JtagBatch,
-    physical_transport: HpmProbeTransport,
+    physical_transport: ProbeXProbeTransport,
     mut encoder: Encoder,
 ) -> Result<(TapState, Vec<Action>), DebugProbeError> {
     let mut state = start;
-    // Probe X cJTAG reacquisition resets the TAP and leaves it in Idle. Treat
+    // ProbeX cJTAG reacquisition resets the TAP and leaves it in Idle. Treat
     // that as the logical reset state until the next requested transition.
     let mut reset_in_idle =
-        physical_transport == HpmProbeTransport::Cjtag && start == TapState::TestLogicReset;
+        physical_transport == ProbeXProbeTransport::Cjtag && start == TapState::TestLogicReset;
     walk_batch(&mut state, batch, |step| match step {
         Step::Tms { path, tdi, target } => {
-            if physical_transport == HpmProbeTransport::Cjtag && target == TapState::TestLogicReset
+            if physical_transport == ProbeXProbeTransport::Cjtag
+                && target == TapState::TestLogicReset
             {
                 // Reacquisition performs the physical reset and OScan1 entry.
                 // Sending ordinary reset clocks afterwards exits OScan1 on HPM5100.
@@ -465,7 +466,7 @@ fn encode_steps(
         Step::Clock { count, tms } => {
             if reset_in_idle && count != 0 {
                 return Err(DebugProbeError::Other(
-                    "Probe X cJTAG cannot hold the TAP in reset while clocking".into(),
+                    "ProbeX cJTAG cannot hold the TAP in reset while clocking".into(),
                 ));
             }
             if !tms
@@ -491,50 +492,50 @@ fn encode_steps(
 
 fn raw_jtag_clock_limit(
     info: &[u8],
-    physical_transport: HpmProbeTransport,
-) -> Result<usize, protocol::HpmProbeError> {
+    physical_transport: ProbeXProbeTransport,
+) -> Result<usize, protocol::ProbeXProbeError> {
     if info.len() < 10 || info[2] != 1 {
-        return Err(protocol::HpmProbeError::Protocol(
+        return Err(protocol::ProbeXProbeError::Protocol(
             "invalid JTAG interface information".into(),
         ));
     }
     let clocks = u16::from_le_bytes([info[4], info[5]]) as usize;
     let capabilities = u32::from_le_bytes(info[6..10].try_into().unwrap());
     if clocks == 0 || capabilities & protocol::JTAG_CAP_SEQUENCE == 0 {
-        return Err(protocol::HpmProbeError::Protocol(
+        return Err(protocol::ProbeXProbeError::Protocol(
             "firmware does not advertise raw JTAG sequences".into(),
         ));
     }
-    if physical_transport == HpmProbeTransport::Cjtag
+    if physical_transport == ProbeXProbeTransport::Cjtag
         && capabilities & protocol::JTAG_CAP_CJTAG_RAW == 0
     {
-        return Err(protocol::HpmProbeError::Protocol(
+        return Err(protocol::ProbeXProbeError::Protocol(
             "firmware does not advertise raw cJTAG sequences".into(),
         ));
     }
     Ok(clocks.min(255 * 64))
 }
 
-fn raw_dr41_supported(info: &[u8], physical_transport: HpmProbeTransport) -> bool {
+fn raw_dr41_supported(info: &[u8], physical_transport: ProbeXProbeTransport) -> bool {
     info.len() >= 10
         && info[2] == 1
         && info[3] >= 4
-        && physical_transport == HpmProbeTransport::Jtag
+        && physical_transport == ProbeXProbeTransport::Jtag
         && u32::from_le_bytes(info[6..10].try_into().unwrap()) & protocol::JTAG_CAP_DR41_BATCH != 0
 }
 
-fn raw_jtag_tunnel(transport: HpmProbeTransport) -> u8 {
-    if transport == HpmProbeTransport::Cjtag {
+fn raw_jtag_tunnel(transport: ProbeXProbeTransport) -> u8 {
+    if transport == ProbeXProbeTransport::Cjtag {
         protocol::TUNNEL_CJTAG
     } else {
         protocol::TUNNEL_JTAG
     }
 }
 
-fn raw_sequence_frequencies(reply: &[u8]) -> Result<[Vec<usize>; 2], protocol::HpmProbeError> {
+fn raw_sequence_frequencies(reply: &[u8]) -> Result<[Vec<usize>; 2], protocol::ProbeXProbeError> {
     if reply.len() != 42 {
-        return Err(protocol::HpmProbeError::Protocol(
-            "invalid Probe X sequence frequency information".into(),
+        return Err(protocol::ProbeXProbeError::Protocol(
+            "invalid ProbeX sequence frequency information".into(),
         ));
     }
     const SUB_MHZ_KHZ: [usize; 12] = [100, 125, 200, 250, 300, 400, 500, 600, 700, 750, 800, 900];
@@ -563,13 +564,13 @@ fn execute_actions(
         if let Action::Packet(packet) = action {
             if response.len() != packet.reply_len {
                 return Err(DebugProbeError::Other(
-                    "invalid Probe X JTAG response length".into(),
+                    "invalid ProbeX JTAG response length".into(),
                 ));
             }
             if packet.request[0] == protocol::JTAG_EXECUTE && response[2..4] != packet.request[2..4]
             {
                 return Err(DebugProbeError::Other(
-                    "invalid Probe X packed-cycle response count".into(),
+                    "invalid ProbeX packed-cycle response count".into(),
                 ));
             }
             let response = response.view_bits::<Lsb0>();
@@ -581,21 +582,21 @@ fn execute_actions(
     Ok(captured)
 }
 
-impl HpmProbe {
+impl ProbeXProbe {
     pub(super) fn init_raw_jtag(
         &mut self,
-        physical_transport: HpmProbeTransport,
-    ) -> Result<(), protocol::HpmProbeError> {
+        physical_transport: ProbeXProbeTransport,
+    ) -> Result<(), protocol::ProbeXProbeError> {
         let info = self.transport.exchange(
             raw_jtag_tunnel(physical_transport),
             &[protocol::JTAG_GET_INTERFACE_INFO],
         )?;
         self.jtag_max_clocks = raw_jtag_clock_limit(&info, physical_transport)?;
         let capabilities = u32::from_le_bytes(info[6..10].try_into().unwrap());
-        self.jtag_packed_cycles = physical_transport == HpmProbeTransport::Cjtag
+        self.jtag_packed_cycles = physical_transport == ProbeXProbeTransport::Cjtag
             && capabilities & protocol::JTAG_CAP_PACKED_CYCLES != 0;
         self.jtag_dr41_batch = raw_dr41_supported(&info, physical_transport);
-        if physical_transport == HpmProbeTransport::Jtag
+        if physical_transport == ProbeXProbeTransport::Jtag
             && !self.jtag_dr41_batch
             && capabilities & protocol::JTAG_CAP_PACKED_CYCLES != 0
         {
@@ -608,20 +609,20 @@ impl HpmProbe {
             let [jtag, cjtag] = raw_sequence_frequencies(&info)?;
             for (transport, rates) in [("JTAG", jtag), ("cJTAG TCKC", cjtag)] {
                 if rates.is_empty() {
-                    tracing::info!("Probe X {transport} sequence clocks unavailable");
+                    tracing::info!("ProbeX {transport} sequence clocks unavailable");
                 } else {
-                    tracing::info!("Probe X supported {transport} sequence clocks (kHz) {rates:?}");
+                    tracing::info!("ProbeX supported {transport} sequence clocks (kHz) {rates:?}");
                 }
             }
         }
         Ok(())
     }
 
-    fn reacquire_cjtag(&mut self) -> Result<(), protocol::HpmProbeError> {
+    fn reacquire_cjtag(&mut self) -> Result<(), protocol::ProbeXProbeError> {
         let clock_hz = self.clock_hz;
         let actual = self.configure_transport(clock_hz)?;
         if actual != clock_hz {
-            return Err(protocol::HpmProbeError::Protocol(format!(
+            return Err(protocol::ProbeXProbeError::Protocol(format!(
                 "cJTAG clock changed from {clock_hz} Hz to {actual} Hz during reset"
             )));
         }
@@ -629,7 +630,7 @@ impl HpmProbe {
     }
 }
 
-impl JtagChainAccess for HpmProbe {
+impl JtagChainAccess for ProbeXProbe {
     fn chain_state(&mut self) -> &mut JtagChainState {
         &mut self.jtag_state
     }
@@ -638,7 +639,7 @@ impl JtagChainAccess for HpmProbe {
     }
 }
 
-impl JtagProbe for HpmProbe {
+impl JtagProbe for ProbeXProbe {
     fn run_batch(
         &mut self,
         batch: &JtagBatch,
@@ -646,7 +647,7 @@ impl JtagProbe for HpmProbe {
         let failed = |error| BatchExecutionError::new_from_debug_probe(error, Results::new());
         if self.jtag_failed {
             return Err(failed(DebugProbeError::Other(
-                "Probe X JTAG state is unknown; reconnect".into(),
+                "ProbeX JTAG state is unknown; reconnect".into(),
             )));
         }
         let (state, actions) = if self.jtag_packed_cycles {
@@ -657,7 +658,7 @@ impl JtagProbe for HpmProbe {
                 Encoder::packed(self.transport.max_payload(), self.jtag_max_clocks),
             )
             .map_err(failed)?
-        } else if self.jtag_dr41_batch && self.physical_transport == HpmProbeTransport::Jtag {
+        } else if self.jtag_dr41_batch && self.physical_transport == ProbeXProbeTransport::Jtag {
             let (packed_state, packed) = encode_dr41_batch(
                 self.jtag_state.tap_state,
                 batch,
@@ -696,7 +697,7 @@ impl JtagProbe for HpmProbe {
         let captured = execute_actions(&actions, |action| match action {
             Action::Packet(packet) => {
                 if packet.request[0] == protocol::JTAG_DR41_BATCH {
-                    tracing::debug!("Probe X compact DR41 packet: {} scans", packet.records);
+                    tracing::debug!("ProbeX compact DR41 packet: {} scans", packet.records);
                 }
                 self.transport
                     .exchange(raw_jtag_tunnel(self.physical_transport), &packet.request)
@@ -737,8 +738,8 @@ mod tests {
         assert_eq!(jtag, [100, 500, 1000, 30000]);
         assert_eq!(cjtag, [900, 10000]);
         assert!(raw_sequence_frequencies(&reply[..41]).is_err());
-        assert_eq!(raw_jtag_tunnel(HpmProbeTransport::Jtag), 0x02);
-        assert_eq!(raw_jtag_tunnel(HpmProbeTransport::Cjtag), 0x05);
+        assert_eq!(raw_jtag_tunnel(ProbeXProbeTransport::Jtag), 0x02);
+        assert_eq!(raw_jtag_tunnel(ProbeXProbeTransport::Cjtag), 0x05);
     }
 
     #[test]
@@ -746,36 +747,36 @@ mod tests {
         let mut info = [1, 0, 1, 0, 0xff, 0xff, 0, 0, 0, 0];
         info[6..10].copy_from_slice(&protocol::JTAG_CAP_SEQUENCE.to_le_bytes());
         assert_eq!(
-            raw_jtag_clock_limit(&info, HpmProbeTransport::Jtag).unwrap(),
+            raw_jtag_clock_limit(&info, ProbeXProbeTransport::Jtag).unwrap(),
             255 * 64
         );
-        assert!(raw_jtag_clock_limit(&info, HpmProbeTransport::Cjtag).is_err());
+        assert!(raw_jtag_clock_limit(&info, ProbeXProbeTransport::Cjtag).is_err());
         info[6..10].copy_from_slice(
             &(protocol::JTAG_CAP_SEQUENCE | protocol::JTAG_CAP_CJTAG_RAW).to_le_bytes(),
         );
         assert_eq!(
-            raw_jtag_clock_limit(&info, HpmProbeTransport::Cjtag).unwrap(),
+            raw_jtag_clock_limit(&info, ProbeXProbeTransport::Cjtag).unwrap(),
             255 * 64
         );
         info[4..6].fill(0);
-        assert!(raw_jtag_clock_limit(&info, HpmProbeTransport::Cjtag).is_err());
+        assert!(raw_jtag_clock_limit(&info, ProbeXProbeTransport::Cjtag).is_err());
         info[2] = 2;
-        assert!(raw_jtag_clock_limit(&info, HpmProbeTransport::Jtag).is_err());
-        assert!(raw_jtag_clock_limit(&info[..9], HpmProbeTransport::Jtag).is_err());
+        assert!(raw_jtag_clock_limit(&info, ProbeXProbeTransport::Jtag).is_err());
+        assert!(raw_jtag_clock_limit(&info[..9], ProbeXProbeTransport::Jtag).is_err());
     }
 
     #[test]
     fn compact_dr41_requires_qualified_jtag_firmware() {
         let mut info = [1, 0, 1, 4, 0xff, 0xff, 0, 0, 0, 0];
         info[6..10].copy_from_slice(&protocol::JTAG_CAP_DR41_BATCH.to_le_bytes());
-        assert!(raw_dr41_supported(&info, HpmProbeTransport::Jtag));
-        assert!(!raw_dr41_supported(&info, HpmProbeTransport::Cjtag));
+        assert!(raw_dr41_supported(&info, ProbeXProbeTransport::Jtag));
+        assert!(!raw_dr41_supported(&info, ProbeXProbeTransport::Cjtag));
         info[3] = 3;
-        assert!(!raw_dr41_supported(&info, HpmProbeTransport::Jtag));
+        assert!(!raw_dr41_supported(&info, ProbeXProbeTransport::Jtag));
         info[3] = 4;
         info[6] = 0;
-        assert!(!raw_dr41_supported(&info, HpmProbeTransport::Jtag));
-        assert!(!raw_dr41_supported(&info[..9], HpmProbeTransport::Jtag));
+        assert!(!raw_dr41_supported(&info, ProbeXProbeTransport::Jtag));
+        assert!(!raw_dr41_supported(&info[..9], ProbeXProbeTransport::Jtag));
     }
 
     #[test]
@@ -809,7 +810,7 @@ mod tests {
                 &batch,
                 max_payload,
                 16320,
-                HpmProbeTransport::Jtag,
+                ProbeXProbeTransport::Jtag,
             )
             .unwrap();
             assert_eq!(end, TapState::RunTestIdle);
@@ -916,7 +917,7 @@ mod tests {
             let (end, actions) = encode_steps(
                 TapState::RunTestIdle,
                 &batch,
-                HpmProbeTransport::Cjtag,
+                ProbeXProbeTransport::Cjtag,
                 Encoder::packed(max_payload, max_clocks),
             )
             .unwrap();
@@ -1006,7 +1007,7 @@ mod tests {
             &batch,
             8192,
             16320,
-            HpmProbeTransport::Jtag,
+            ProbeXProbeTransport::Jtag,
         )
         .unwrap();
         assert!(packet_cost(&packed) <= packet_cost(&ordinary));
@@ -1034,7 +1035,7 @@ mod tests {
                 &batch,
                 64,
                 max_clocks,
-                HpmProbeTransport::Cjtag,
+                ProbeXProbeTransport::Cjtag,
             )
             .unwrap();
             assert_eq!(end, TapState::RunTestIdle);
@@ -1125,7 +1126,7 @@ mod tests {
             &batch,
             64,
             64,
-            HpmProbeTransport::Cjtag,
+            ProbeXProbeTransport::Cjtag,
         )
         .unwrap();
         let mut calls = 0;
@@ -1155,7 +1156,7 @@ mod tests {
             &reset,
             64,
             64,
-            HpmProbeTransport::Cjtag,
+            ProbeXProbeTransport::Cjtag,
         )
         .unwrap();
         assert_eq!(end, TapState::TestLogicReset);
@@ -1163,7 +1164,7 @@ mod tests {
 
         let mut batch = JtagBatch::new();
         batch.enter(TapState::ShiftDr);
-        let (_, actions) = encode_batch(end, &batch, 64, 64, HpmProbeTransport::Cjtag).unwrap();
+        let (_, actions) = encode_batch(end, &batch, 64, 64, ProbeXProbeTransport::Cjtag).unwrap();
         let [Action::Packet(packet)] = actions.as_slice() else {
             panic!("expected only the transition from Idle to Shift-DR");
         };
@@ -1177,7 +1178,7 @@ mod tests {
                 &clocks,
                 64,
                 64,
-                HpmProbeTransport::Cjtag,
+                ProbeXProbeTransport::Cjtag,
             )
             .is_err()
         );
@@ -1187,7 +1188,7 @@ mod tests {
                 &clocks,
                 64,
                 64,
-                HpmProbeTransport::Jtag,
+                ProbeXProbeTransport::Jtag,
             )
             .is_ok()
         );
@@ -1212,7 +1213,7 @@ mod tests {
                 &batch,
                 max_payload,
                 max_clocks,
-                HpmProbeTransport::Jtag,
+                ProbeXProbeTransport::Jtag,
             )
             .unwrap();
             assert_eq!(end, TapState::TestLogicReset);

@@ -10,10 +10,10 @@ pub mod cmsisdap;
 pub mod fake_probe;
 pub mod ftdi;
 pub mod glasgow;
-pub mod hpmprobe;
 pub mod jlink;
 pub mod jtag;
 pub mod list;
+pub mod probex_probe;
 pub(crate) mod queue;
 mod selector;
 pub mod sifliuart;
@@ -78,7 +78,7 @@ static DRIVERS: LazyLock<RwLock<Vec<&'static dyn ProbeFactory>>> = LazyLock::new
         &stlink::StLinkFactory,
         &jlink::JLinkFactory,
         &wlink::WchLinkFactory,
-        &hpmprobe::HpmProbeFactory,
+        &probex_probe::ProbeXProbeFactory,
         &sifliuart::SifliUartFactory,
         &glasgow::GlasgowFactory,
         &ch347::Ch347Factory,

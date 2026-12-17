@@ -2,7 +2,7 @@
 
 [简体中文](#probex-zh-cn)
 
-This fork includes the `hpmprobe` driver for ProbeX USB V2 firmware.
+This fork includes the `probex-probe` driver for ProbeX USB V2 firmware.
 The examples use a RISC-V target and the CLI built from this checkout.
 
 ## Build on Debian or Ubuntu
@@ -40,13 +40,13 @@ section to `.probe-rs.toml` in the working directory and repeat the same
 
 ```toml
 [probes."34b7:8003".driver]
-type = "hpmprobe"
+type = "probex-probe"
 transport = "cjtag"
 mode = "raw"
 ```
 
 Use `transport = "jtag"` and `mode = "direct"` to restore the defaults.
-See the [ProbeX driver guide](doc/hpm-probex.md) for Rust API examples
+See the [ProbeX driver guide](doc/probex-probe.md) for Rust API examples
 and firmware requirements.
 
 ## ARM SWD / WCH SDI / RVSWD
@@ -57,7 +57,7 @@ Replace the earlier driver table in `.probe-rs.toml` with **one** of the followi
 
 ```toml
 [probes."34b7:8003".driver]
-type = "hpmprobe"
+type = "probex-probe"
 transport = "armswd"
 mode = "direct"
 ```
@@ -72,7 +72,7 @@ For both WCH examples, `--protocol jtag` selects the RISC-V path in the CLI. The
 
 ```toml
 [probes."34b7:8003".driver]
-type = "hpmprobe"
+type = "probex-probe"
 transport = "wchsdi"
 mode = "direct"
 ```
@@ -87,7 +87,7 @@ The target must already be in two-wire, short-frame RVSWD mode. This setting doe
 
 ```toml
 [probes."34b7:8003".driver]
-type = "hpmprobe"
+type = "probex-probe"
 transport = "wchrvswd"
 mode = "direct"
 ```
@@ -104,7 +104,7 @@ probe-rs checks the target at 8 MHz over SDI, switches to short-frame RVSWD in t
 
 ```toml
 [probes."34b7:8003".driver]
-type = "hpmprobe"
+type = "probex-probe"
 transport = "wchrvswd-from-sdi"
 mode = "direct"
 ```
@@ -119,7 +119,7 @@ mode = "direct"
 
 [English](#probex-with-probe-rs)
 
-本分支提供适用于 ProbeX USB V2 固件的 `hpmprobe` 驱动。以下示例使用本地编译的命令行工具连接 RISC-V 目标芯片。
+本分支提供适用于 ProbeX USB V2 固件的 `probex-probe` 驱动。以下示例使用本地编译的命令行工具连接 RISC-V 目标芯片。
 
 ## 在 Debian 或 Ubuntu 上编译
 
@@ -152,12 +152,12 @@ cargo build --release --locked -p probe-rs-tools --bin probe-rs
 
 ```toml
 [probes."34b7:8003".driver]
-type = "hpmprobe"
+type = "probex-probe"
 transport = "cjtag"
 mode = "raw"
 ```
 
-要恢复默认设置，请改为 `transport = "jtag"` 和 `mode = "direct"`。Rust API 示例和固件要求见 [ProbeX 驱动指南](doc/hpm-probex.md)。
+要恢复默认设置，请改为 `transport = "jtag"` 和 `mode = "direct"`。Rust API 示例和固件要求见 [ProbeX 驱动指南](doc/probex-probe.md)。
 
 ## ARM SWD / WCH SDI / RVSWD
 
@@ -167,7 +167,7 @@ mode = "raw"
 
 ```toml
 [probes."34b7:8003".driver]
-type = "hpmprobe"
+type = "probex-probe"
 transport = "armswd"
 mode = "direct"
 ```
@@ -182,7 +182,7 @@ mode = "direct"
 
 ```toml
 [probes."34b7:8003".driver]
-type = "hpmprobe"
+type = "probex-probe"
 transport = "wchsdi"
 mode = "direct"
 ```
@@ -197,7 +197,7 @@ mode = "direct"
 
 ```toml
 [probes."34b7:8003".driver]
-type = "hpmprobe"
+type = "probex-probe"
 transport = "wchrvswd"
 mode = "direct"
 ```
@@ -214,7 +214,7 @@ probe-rs 先以 8 MHz 通过 SDI 核对目标，在同一 USB 会话中切换到
 
 ```toml
 [probes."34b7:8003".driver]
-type = "hpmprobe"
+type = "probex-probe"
 transport = "wchrvswd-from-sdi"
 mode = "direct"
 ```

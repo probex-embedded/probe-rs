@@ -1,33 +1,35 @@
 // SPDX-License-Identifier: BSD-3-Clause
 //! Same-session SDI to short-frame RVSWD handoff for dual-mode WCH targets.
 use super::{
-    HpmProbeError, HpmProbeTransport, RISCV_DMI_READ, RISCV_DMI_WRITE, TUNNEL_CONTROL,
+    ProbeXProbeError, ProbeXProbeTransport, RISCV_DMI_READ, RISCV_DMI_WRITE, TUNNEL_CONTROL,
     TUNNEL_RISCV, protocol,
 };
 
 const WCH: u8 = 4;
 const REFERENCE: u32 = 8_000_000;
-type Reply = Result<Vec<u8>, HpmProbeError>;
+type Reply = Result<Vec<u8>, ProbeXProbeError>;
 
 fn configure(
     exchange: &mut impl FnMut(u8, &[u8]) -> Reply,
-    transport: HpmProbeTransport,
+    transport: ProbeXProbeTransport,
     hz: u32,
-) -> Result<u32, HpmProbeError> {
+) -> Result<u32, ProbeXProbeError> {
     let reply = exchange(TUNNEL_CONTROL, &transport.configure_request(hz))?;
     protocol::parse_configure_clock(&reply, transport.id())
 }
 
-fn word(reply: Vec<u8>) -> Result<u32, HpmProbeError> {
+fn word(reply: Vec<u8>) -> Result<u32, ProbeXProbeError> {
     if reply.len() != 6 {
-        return Err(HpmProbeError::Protocol("invalid WCH register reply".into()));
+        return Err(ProbeXProbeError::Protocol(
+            "invalid WCH register reply".into(),
+        ));
     }
     protocol::parse_dmi_read(&reply)
 }
 
-fn ack(reply: Vec<u8>) -> Result<(), HpmProbeError> {
+fn ack(reply: Vec<u8>) -> Result<(), ProbeXProbeError> {
     if reply.len() != 2 {
-        return Err(HpmProbeError::Protocol(
+        return Err(ProbeXProbeError::Protocol(
             "invalid WCH write acknowledgement".into(),
         ));
     }
@@ -36,20 +38,22 @@ fn ack(reply: Vec<u8>) -> Result<(), HpmProbeError> {
 
 const ID: [u8; 5] = [RISCV_DMI_READ, 0x7f, 0, 0, 0];
 
-fn identify_sdi(exchange: &mut impl FnMut(u8, &[u8]) -> Reply) -> Result<u32, HpmProbeError> {
-    if configure(exchange, HpmProbeTransport::WchSdi, REFERENCE)? != REFERENCE {
-        return Err(HpmProbeError::Protocol("SDI handoff requires 8 MHz".into()));
+fn identify_sdi(exchange: &mut impl FnMut(u8, &[u8]) -> Reply) -> Result<u32, ProbeXProbeError> {
+    if configure(exchange, ProbeXProbeTransport::WchSdi, REFERENCE)? != REFERENCE {
+        return Err(ProbeXProbeError::Protocol(
+            "SDI handoff requires 8 MHz".into(),
+        ));
     }
     let cpbr = word(exchange(WCH, &[1, 0x7c])?)?;
     // Reject truncated packets with a pulled-up tail even if the version matches.
     if cpbr & 0xffff_84cd != 0x1153_8401 {
-        return Err(HpmProbeError::Protocol(
+        return Err(ProbeXProbeError::Protocol(
             "invalid dual-wire SDI capability register".into(),
         ));
     }
     let id = word(exchange(TUNNEL_RISCV, &ID)?)?;
     if !matches!(id & 0xffff_fff0, 0x3150_0010 | 0x4670_0010) {
-        return Err(HpmProbeError::Protocol(format!(
+        return Err(ProbeXProbeError::Protocol(format!(
             "unsupported dual-mode WCH ID {id:#010x}"
         )));
     }
@@ -60,7 +64,7 @@ pub(super) fn connect(
     restore_id: &mut Option<u32>,
     hz: u32,
     mut exchange: impl FnMut(u8, &[u8]) -> Reply,
-) -> Result<u32, HpmProbeError> {
+) -> Result<u32, ProbeXProbeError> {
     if restore_id.is_none() {
         let id = identify_sdi(&mut exchange)?;
         ack(exchange(WCH, &[2, 0x7e, 1, 4])?)?;
@@ -68,9 +72,9 @@ pub(super) fn connect(
         *restore_id = Some(id);
         ack(exchange(WCH, &[2, 0x7d, 3, 0x84])?)?;
     }
-    let actual = configure(&mut exchange, HpmProbeTransport::WchRvswd, hz)?;
+    let actual = configure(&mut exchange, ProbeXProbeTransport::WchRvswd, hz)?;
     if Some(word(exchange(TUNNEL_RISCV, &ID)?)?) != *restore_id {
-        return Err(HpmProbeError::Protocol(
+        return Err(ProbeXProbeError::Protocol(
             "WCH ID changed during RVSWD handoff".into(),
         ));
     }
@@ -81,12 +85,12 @@ pub(super) fn restore(
     id: u32,
     configured: bool,
     mut exchange: impl FnMut(u8, &[u8]) -> Reply,
-) -> Result<(), HpmProbeError> {
+) -> Result<(), ProbeXProbeError> {
     if !configured {
-        configure(&mut exchange, HpmProbeTransport::WchRvswd, REFERENCE)?;
+        configure(&mut exchange, ProbeXProbeTransport::WchRvswd, REFERENCE)?;
     }
     if word(exchange(TUNNEL_RISCV, &ID)?)? != id {
-        return Err(HpmProbeError::Protocol(
+        return Err(ProbeXProbeError::Protocol(
             "WCH ID changed before SDI restore".into(),
         ));
     }
@@ -100,13 +104,13 @@ pub(super) fn restore(
         &[RISCV_DMI_WRITE, 0x7d, 0, 0, 0, 3, 0x84, 0xa5, 0x5a],
     ) {
         Ok(reply) => ack(reply)?,
-        Err(HpmProbeError::Firmware {
+        Err(ProbeXProbeError::Firmware {
             status: 4 | 5 | 8, ..
         }) => (),
         Err(error) => return Err(error),
     }
     if identify_sdi(&mut exchange)? != id {
-        return Err(HpmProbeError::Protocol(
+        return Err(ProbeXProbeError::Protocol(
             "could not verify restored SDI target".into(),
         ));
     }
@@ -181,7 +185,11 @@ mod tests {
             (0x7f, data(3, 0)),
             (
                 5,
-                respond(0, &HpmProbeTransport::WchSdi.configure_request(1_000_000)).unwrap(),
+                respond(
+                    0,
+                    &ProbeXProbeTransport::WchSdi.configure_request(1_000_000),
+                )
+                .unwrap(),
             ),
         ] {
             let mut id = None;
@@ -232,7 +240,7 @@ mod tests {
             let result = restore(CHIP, true, |t, p| {
                 if p[1] == 0x7d {
                     switched = true;
-                    return Err(HpmProbeError::Firmware {
+                    return Err(ProbeXProbeError::Firmware {
                         tunnel: t,
                         opcode: p[0],
                         status: 5,
@@ -251,14 +259,15 @@ mod tests {
 
     #[test]
     fn direct_only_and_distinct_from_plain_rvswd() {
-        let transport: HpmProbeTransport = serde_json::from_str(r#""wchrvswd-from-sdi""#).unwrap();
-        assert_eq!(transport, HpmProbeTransport::WchRvswdFromSdi);
+        let transport: ProbeXProbeTransport =
+            serde_json::from_str(r#""wchrvswd-from-sdi""#).unwrap();
+        assert_eq!(transport, ProbeXProbeTransport::WchRvswdFromSdi);
         assert!(transport.is_wch());
         assert!(
             transport
-                .validate_mode(super::super::HpmProbeMode::RawJtag)
+                .validate_mode(super::super::ProbeXProbeMode::RawJtag)
                 .is_err()
         );
-        assert_eq!(transport.id(), HpmProbeTransport::WchRvswd.id());
+        assert_eq!(transport.id(), ProbeXProbeTransport::WchRvswd.id());
     }
 }

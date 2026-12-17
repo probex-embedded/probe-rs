@@ -1,4 +1,4 @@
-//! USB transport for the HPM Prober vendor tunnel.
+//! USB transport for the ProbeX vendor tunnel.
 
 use std::fmt;
 use std::io::{Read, Write};
@@ -9,7 +9,7 @@ use nusb::transfer::{Bulk, In, Out};
 use nusb::{Device, Interface, MaybeFuture};
 
 use super::protocol::{
-    self, HpmProbeError, LEGACY_PRODUCT_ID, MAX_PAYLOAD, PRODUCT_ID, USB_BUFFER_SIZE, VENDOR_ID,
+    self, LEGACY_PRODUCT_ID, MAX_PAYLOAD, PRODUCT_ID, ProbeXProbeError, USB_BUFFER_SIZE, VENDOR_ID,
 };
 
 const INTERFACE: u8 = 0;
@@ -17,7 +17,7 @@ const EP_OUT: u8 = 0x02;
 const EP_IN: u8 = 0x81;
 const IO_TIMEOUT: Duration = Duration::from_secs(5);
 
-pub(crate) struct HpmUsbTransport {
+pub(crate) struct ProbeXUsbTransport {
     _device: Device,
     _interface: Interface,
     reader: EndpointRead<Bulk>,
@@ -28,15 +28,15 @@ pub(crate) struct HpmUsbTransport {
     request_tag: u16,
 }
 
-impl fmt::Debug for HpmUsbTransport {
+impl fmt::Debug for ProbeXUsbTransport {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("HpmUsbTransport")
+        f.debug_struct("ProbeXUsbTransport")
             .field("max_payload", &self.max_payload)
             .finish()
     }
 }
 
-impl HpmUsbTransport {
+impl ProbeXUsbTransport {
     pub(crate) fn open(info: &nusb::DeviceInfo) -> Result<Self, nusb::Error> {
         let device = info.open().wait()?;
 
@@ -86,16 +86,16 @@ impl HpmUsbTransport {
         &mut self,
         tunnel: u8,
         payload: &[u8],
-    ) -> Result<Vec<u8>, HpmProbeError> {
+    ) -> Result<Vec<u8>, ProbeXProbeError> {
         if self.failed {
-            return Err(HpmProbeError::SessionLost);
+            return Err(ProbeXProbeError::SessionLost);
         }
         let tag = self.request_tag.wrapping_add(1).max(1);
         let frame = protocol::encode_frame(tunnel, payload, tag, self.max_payload)?;
         self.request_tag = tag;
         let result = self.exchange_inner(tunnel, payload[0], &frame);
         if let Err(error) = &result
-            && !matches!(error, HpmProbeError::Firmware { .. })
+            && !matches!(error, ProbeXProbeError::Firmware { .. })
         {
             // A late reply after an I/O error could otherwise be mistaken for
             // the next request's response. Reopen instead of replaying it.
@@ -109,7 +109,7 @@ impl HpmUsbTransport {
         tunnel: u8,
         opcode: u8,
         frame: &[u8],
-    ) -> Result<Vec<u8>, HpmProbeError> {
+    ) -> Result<Vec<u8>, ProbeXProbeError> {
         self.writer.write_all(frame)?;
         self.writer.submit_end();
         self.writer.flush()?;
@@ -122,7 +122,7 @@ impl HpmUsbTransport {
             if received >= protocol::FRAME_HEADER_SIZE {
                 let body_len = usize::from(u16::from_le_bytes([frame[4], frame[5]]));
                 if body_len > self.max_response_payload {
-                    return Err(HpmProbeError::Protocol(format!(
+                    return Err(ProbeXProbeError::Protocol(format!(
                         "response body of {body_len} bytes exceeds negotiated limit {}",
                         self.max_response_payload
                     )));
@@ -131,7 +131,7 @@ impl HpmUsbTransport {
             }
         }
         if received != expected {
-            return Err(HpmProbeError::Protocol(
+            return Err(ProbeXProbeError::Protocol(
                 "bytes after the response frame".into(),
             ));
         }
@@ -140,26 +140,26 @@ impl HpmUsbTransport {
         let flags = frame[1];
         let response = &frame[6..received];
         if u16::from_le_bytes([frame[2], frame[3]]) != self.request_tag {
-            return Err(HpmProbeError::Protocol("response tag mismatch".into()));
+            return Err(ProbeXProbeError::Protocol("response tag mismatch".into()));
         }
         if response_tunnel != tunnel {
-            return Err(HpmProbeError::Protocol(format!(
+            return Err(ProbeXProbeError::Protocol(format!(
                 "response tunnel 0x{response_tunnel:02x}, expected 0x{tunnel:02x}"
             )));
         }
         if response[1] > 0x0f || flags != if response[1] == 0 { 1 } else { 5 } {
-            return Err(HpmProbeError::Protocol(format!(
+            return Err(ProbeXProbeError::Protocol(format!(
                 "unexpected response flags 0x{flags:02x}"
             )));
         }
         if response[0] != opcode {
-            return Err(HpmProbeError::Protocol(format!(
+            return Err(ProbeXProbeError::Protocol(format!(
                 "response opcode 0x{:02x}, expected 0x{:02x}",
                 response[0], opcode
             )));
         }
         if response[1] != protocol::STATUS_OK {
-            return Err(HpmProbeError::Firmware {
+            return Err(ProbeXProbeError::Firmware {
                 tunnel,
                 opcode: response[0],
                 status: response[1],
@@ -170,10 +170,10 @@ impl HpmUsbTransport {
         Ok(response.to_vec())
     }
 
-    fn read(&mut self, buf: &mut [u8]) -> Result<usize, HpmProbeError> {
+    fn read(&mut self, buf: &mut [u8]) -> Result<usize, ProbeXProbeError> {
         loop {
             match self.reader.read(buf) {
-                Ok(0) => return Err(HpmProbeError::SessionLost),
+                Ok(0) => return Err(ProbeXProbeError::SessionLost),
                 Ok(read) => return Ok(read),
                 Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
                 Err(error)
@@ -182,9 +182,9 @@ impl HpmUsbTransport {
                         std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock
                     ) =>
                 {
-                    return Err(HpmProbeError::Timeout);
+                    return Err(ProbeXProbeError::Timeout);
                 }
-                Err(error) => return Err(HpmProbeError::Usb(error)),
+                Err(error) => return Err(ProbeXProbeError::Usb(error)),
             }
         }
     }
