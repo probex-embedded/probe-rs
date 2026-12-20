@@ -58,7 +58,7 @@ pub enum ProbeXProbeTransport {
     WchSdi,
     /// WCH RVSWD with short frames.
     WchRvswd,
-    /// Start in SDI and restore SDI when releasing short-frame RVSWD.
+    /// Use short-frame RVSWD and restore SDI only if this session switched from it.
     #[serde(rename = "wchrvswd-from-sdi")]
     WchRvswdFromSdi,
     /// Native Arm ADIv5 over SWD.
@@ -212,7 +212,7 @@ pub struct ProbeXProbe {
     clock_hz: u32,
     configured: bool,
     release_needed: bool,
-    wch_restore_id: Option<u32>,
+    wch_state: wch::State,
     available_transports: u8,
     attached: bool,
     interface_info: Option<InterfaceInfo>,
@@ -303,7 +303,7 @@ impl ProbeXProbe {
             clock_hz: DEFAULT_SPEED_KHZ * 1_000,
             configured: false,
             release_needed: false,
-            wch_restore_id: None,
+            wch_state: wch::State::Unknown,
             available_transports: 0,
             attached: false,
             interface_info: None,
@@ -355,7 +355,7 @@ impl ProbeXProbe {
         if mode == ProbeXProbeMode::RawJtag {
             self.init_raw_jtag(physical_transport)?;
         }
-        if self.release_needed && self.physical_transport != physical_transport {
+        if self.physical_transport != physical_transport {
             self.release()?;
         }
         self.mode = mode;
@@ -417,7 +417,7 @@ impl ProbeXProbe {
         self.release_needed = true;
         self.interface_info = None;
         let actual_hz = if self.physical_transport == ProbeXProbeTransport::WchRvswdFromSdi {
-            wch::connect(&mut self.wch_restore_id, clock_hz, |t, p| {
+            wch::connect(&mut self.wch_state, clock_hz, |t, p| {
                 self.transport.exchange(t, p)
             })?
         } else {
@@ -612,22 +612,34 @@ impl ProbeXProbe {
     }
 
     fn release(&mut self) -> Result<(), ProbeXProbeError> {
-        if self.release_needed {
-            let restore = self
-                .wch_restore_id
-                .take()
-                .map(|id| wch::restore(id, self.configured, |t, p| self.transport.exchange(t, p)));
-            self.configured = false;
-            self.release_needed = false;
-            self.interface_info = None;
-            let release = self
-                .transport
-                .exchange(TUNNEL_CONTROL, &[CONTROL_RELEASE_DEBUG_TRANSPORT]);
-            restore.transpose()?;
-            release?;
-        }
-        Ok(())
+        let configured = std::mem::take(&mut self.configured);
+        self.interface_info = None;
+        release_transport(
+            &mut self.wch_state,
+            &mut self.release_needed,
+            configured,
+            |t, p| self.transport.exchange(t, p),
+        )
     }
+}
+
+fn release_transport(
+    state: &mut wch::State,
+    release_needed: &mut bool,
+    configured: bool,
+    mut exchange: impl FnMut(u8, &[u8]) -> Result<Vec<u8>, ProbeXProbeError>,
+) -> Result<(), ProbeXProbeError> {
+    if !*release_needed && *state == wch::State::Unknown {
+        return Ok(());
+    }
+    // Recovery may reacquire a previously released transport. Always attempt
+    // both operations and retain each failed operation for the next detach.
+    let restore = wch::restore(state, configured, &mut exchange);
+    let release = exchange(TUNNEL_CONTROL, &[CONTROL_RELEASE_DEBUG_TRANSPORT]);
+    *release_needed = release.is_err();
+    restore?;
+    release?;
+    Ok(())
 }
 
 impl Drop for ProbeXProbe {
